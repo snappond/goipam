@@ -15,7 +15,7 @@ import { CreateIPModal } from './components/CreateIPModal';
 import { InitialSetupModal } from './components/InitialSetupModal';
 import { UnlockEditModal } from './components/UnlockEditModal';
 import { SecuritySettingsModal } from './components/SecuritySettingsModal';
-import { CreateIPRequestModal } from './components/CreateIPRequestModal';
+import { CreateIPRequestModal, RequestModalPreset } from './components/CreateIPRequestModal';
 import { GlobalRequestsModal } from './components/GlobalRequestsModal';
 import { Lock, Send, ClipboardList } from 'lucide-react';
 
@@ -40,12 +40,7 @@ export function App() {
   const [pendingRequestCount, setPendingRequestCount] = useState(0);
   const [isGlobalRequestsOpen, setIsGlobalRequestsOpen] = useState(false);
   const [isCreateRequestOpen, setIsCreateRequestOpen] = useState(false);
-  const [requestPreset, setRequestPreset] = useState<{
-    requested_ip?: string;
-    hostname?: string;
-    mac_address?: string;
-    description?: string;
-  } | undefined>(undefined);
+  const [requestPreset, setRequestPreset] = useState<RequestModalPreset | undefined>(undefined);
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
 
   const fetchAuthStatus = useCallback(async () => {
@@ -111,12 +106,7 @@ export function App() {
     }));
   };
 
-  const handleOpenCreateRequest = (preset?: {
-    requested_ip?: string;
-    hostname?: string;
-    mac_address?: string;
-    description?: string;
-  }) => {
+  const handleOpenCreateRequest = (preset?: RequestModalPreset) => {
     setRequestPreset(preset);
     setIsCreateRequestOpen(true);
   };

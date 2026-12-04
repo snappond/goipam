@@ -76,13 +76,17 @@ export interface AuthStatus {
   is_edit_mode: boolean;
 }
 
-export type RequestStatus = 'pending' | 'approved' | 'rejected';
+export type RequestType = 'create' | 'update' | 'delete';
+export type RequestStatus = 'pending' | 'rejected';
 
 export interface IPRequest {
   id: number;
   subnet_id: number;
   subnet_name?: string;
   subnet_cidr?: string;
+  request_type: RequestType;
+  target_address_id?: number | null;
+  current_address?: IPAddress;
   requested_ip: string;
   status: IPStatus;
   hostname: string;

@@ -256,17 +256,18 @@
 
 ---
 
-## 7. IP登録依頼 API (IP Requests API)
+## 7. IP登録・修正・削除依頼 API (IP Requests API)
 
-### 7.1 登録依頼一覧取得（読み取りモード可）
+### 7.1 依頼一覧取得（読み取りモード可）
 - **Method / Path**: `GET /api/requests?subnet_id=1&status=pending`
-- **パラメータ**: `subnet_id` (任意), `status` (`pending` / `approved` / `rejected` / `all`)
+- **パラメータ**: `subnet_id` (任意), `status` (`pending` / `rejected` / `all`)
 
-### 7.2 登録依頼送信（読み取りモード可）
+### 7.2 依頼送信（登録・修正・削除、読み取りモード可）
 - **Method / Path**: `POST /api/requests`
-- **Request Body**:
+- **Request Body (`create` の例)**:
 ```json
 {
+  "request_type": "create",
   "subnet_id": 1,
   "requested_ip": "192.168.1.50",
   "status": "active",
@@ -277,14 +278,15 @@
   "description": "検証用VM"
 }
 ```
-（※ `requested_ip` を省略・空欄にした場合は「空きIPおまかせ」として登録されます）
+（※ `request_type` は `create` / `update` / `delete` を指定可能。`update` / `delete` 時は `target_address_id` を必須とし、`create` で `requested_ip` を省略・空欄にした場合は「空きIPおまかせ」となります）
 
-### 7.3 登録依頼を承認して台帳登録（編集モード専用）
+### 7.3 依頼を承認して台帳反映（編集モード専用）
 - **Method / Path**: `POST /api/requests/:id/approve`
-- **Request Body (任意上書き)**: `ip_address`, `status`, `hostname`, `mac_address`, `owner`, `description`
-- **Response (200 OK)**: 作成された `address` と更新された `request`
+- **Request Body (任意上書き)**: `ip_address` (`create`時), `status`, `hostname`, `mac_address`, `owner`, `description`
+- **動作**: `request_type` に応じて台帳への新規登録・更新・削除を実行し、**承認完了後に依頼レコードを削除**します。
+- **Response (200 OK)**: `{ "approved_type": "create", "address": { ... } }`
 
-### 7.4 登録依頼を却下 / 削除（編集モード専用）
+### 7.4 依頼を却下 / 削除（編集モード専用）
 - **Method / Path**: `POST /api/requests/:id/reject`（`{ "reject_reason": "..." }`）
 - **Method / Path**: `DELETE /api/requests/:id`
 

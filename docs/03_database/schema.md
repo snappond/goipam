@@ -65,14 +65,16 @@ erDiagram
     ip_requests {
         bigint id PK
         bigint subnet_id FK "対象サブネットID"
-        varchar requested_ip "希望IPアドレス (空欄でおまかせ)"
-        varchar status "希望ステータス"
+        varchar request_type "依頼種別 (create, update, delete)"
+        bigint target_address_id "対象IPアドレスID (update/delete時)"
+        varchar requested_ip "希望または対象IPアドレス"
+        varchar status "希望または変更後ステータス"
         varchar hostname "ホスト名"
         varchar mac_address "MACアドレス"
         varchar requester_name "依頼者名"
         varchar owner "担当者"
-        text description "用途・メモ"
-        varchar request_status "状態 (pending, approved, rejected)"
+        text description "用途・変更メモ・削除理由"
+        varchar request_status "状態 (pending, rejected - 承認時削除)"
         text reject_reason "却下理由"
         timestamp created_at
         timestamp updated_at
@@ -161,19 +163,21 @@ erDiagram
 
 ---
 
-### 3.4 `ip_requests` テーブル (IP登録依頼)
+### 3.4 `ip_requests` テーブル (IP登録・修正・削除依頼)
 | カラム名 | データ型 | NULL | 初期値 | 説明 |
 | :--- | :--- | :---: | :--- | :--- |
 | `id` | BIGSERIAL | NO | (自動) | 依頼ID (主キー) |
 | `subnet_id` | BIGINT | NO | | 対象サブネットID (外部キー) |
-| `requested_ip` | VARCHAR(15) | YES | '' | 希望IPアドレス（空文字の場合はおまかせ） |
-| `status` | VARCHAR(20) | NO | 'active' | 希望管理ステータス (`active`, `reserved`, `dhcp`) |
+| `request_type` | VARCHAR(20) | NO | 'create' | 依頼種別 (`create`, `update`, `delete`) |
+| `target_address_id` | BIGINT | YES | NULL | 対象 `ip_addresses.id` (`update` / `delete` 時) |
+| `requested_ip` | VARCHAR(15) | YES | '' | 希望IP（`create`で空文字ならおまかせ）または対象IP |
+| `status` | VARCHAR(20) | NO | 'active' | 希望・変更後管理ステータス (`active`, `reserved`, `dhcp`, `offline`) |
 | `hostname` | VARCHAR(255) | YES | NULL | ホスト名 |
 | `mac_address` | VARCHAR(20) | YES | NULL | MACアドレス |
 | `requester_name` | VARCHAR(100) | NO | | 依頼者名 |
 | `owner` | VARCHAR(100) | YES | NULL | 担当者・部署 |
-| `description` | TEXT | YES | NULL | 用途・依頼メモ |
-| `request_status` | VARCHAR(20) | NO | 'pending' | 依頼ステータス (`pending`, `approved`, `rejected`) |
+| `description` | TEXT | YES | NULL | 用途・依頼メモ・削除理由 |
+| `request_status` | VARCHAR(20) | NO | 'pending' | 依頼ステータス (`pending`, `rejected` ※承認時はレコード削除) |
 | `reject_reason` | TEXT | YES | NULL | 却下理由メモ |
 | `created_at` | TIMESTAMPTZ | NO | CURRENT_TIMESTAMP | 作成日時 |
 | `updated_at` | TIMESTAMPTZ | NO | CURRENT_TIMESTAMP | 更新日時 |
@@ -182,6 +186,8 @@ erDiagram
   - `fk_ip_requests_subnet`: `subnet_id` REFERENCES `subnets(id)` ON DELETE CASCADE
 - **インデックス**:
   - `idx_ip_requests_subnet_id`: (`subnet_id`)
+  - `idx_ip_requests_type`: (`request_type`)
+  - `idx_ip_requests_target`: (`target_address_id`)
   - `idx_ip_requests_status`: (`request_status`)
 
 ---

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { EditSubnetModal } from './EditSubnetModal';
 import { EditIPModal } from './EditIPModal';
+import { RequestModalPreset } from './CreateIPRequestModal';
 
 interface SubnetDetailProps {
   subnet: Subnet;
@@ -39,12 +40,7 @@ interface SubnetDetailProps {
   onSubnetUpdated: () => void;
   isEditMode: boolean;
   authEnabled: boolean;
-  onOpenCreateRequest: (preset?: {
-    requested_ip?: string;
-    hostname?: string;
-    mac_address?: string;
-    description?: string;
-  }) => void;
+  onOpenCreateRequest: (preset?: RequestModalPreset) => void;
   onRequestsUpdated: () => void;
   refreshKey?: number;
 }
@@ -430,7 +426,7 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
                     <th className="px-6 py-3 font-semibold">MACアドレス</th>
                     <th className="px-6 py-3 font-semibold">担当 / 用途</th>
                     <th className="px-6 py-3 font-semibold">最終確認</th>
-                    {isEditMode && <th className="px-6 py-3 font-semibold text-right">操作</th>}
+                    <th className="px-6 py-3 font-semibold text-right">操作</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -461,8 +457,8 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
                       <td className="px-6 py-3.5 whitespace-nowrap text-xs text-slate-500">
                         {addr.last_seen ? new Date(addr.last_seen).toLocaleString('ja-JP') : '-'}
                       </td>
-                      {isEditMode && (
-                        <td className="px-6 py-3.5 whitespace-nowrap text-right">
+                      <td className="px-6 py-3.5 whitespace-nowrap text-right">
+                        {isEditMode ? (
                           <div className="flex items-center justify-end space-x-1">
                             <button
                               onClick={() => setEditIPTarget(addr)}
@@ -487,8 +483,37 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
                               <Trash2 className="w-4 h-4" />
                             </button>
                           </div>
-                        </td>
-                      )}
+                        ) : (
+                          <div className="flex items-center justify-end space-x-1">
+                            <button
+                              onClick={() =>
+                                onOpenCreateRequest({
+                                  request_type: 'update',
+                                  target_address: addr,
+                                })
+                              }
+                              className="inline-flex items-center space-x-1 px-2 py-1 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors"
+                              title="このIP情報の修正を依頼"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              <span>修正依頼</span>
+                            </button>
+                            <button
+                              onClick={() =>
+                                onOpenCreateRequest({
+                                  request_type: 'delete',
+                                  target_address: addr,
+                                })
+                              }
+                              className="inline-flex items-center space-x-1 px-2 py-1 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors"
+                              title="このIPの削除を依頼"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>削除依頼</span>
+                            </button>
+                          </div>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

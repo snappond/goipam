@@ -234,17 +234,19 @@ export const batchDeleteDiscoveredHosts = async (ids: number[]): Promise<void> =
   await api.post('/discovered/batch-delete', { ids });
 };
 
-// IP登録依頼関連
+// IP登録・修正・削除依頼関連
 export const getIPRequests = async (params?: {
   subnet_id?: number;
-  status?: 'pending' | 'approved' | 'rejected' | 'all';
+  status?: 'pending' | 'rejected' | 'all';
 }): Promise<IPRequest[]> => {
   const res = await api.get('/requests', { params });
   return res.data;
 };
 
 export const createIPRequest = async (data: {
-  subnet_id: number;
+  subnet_id?: number;
+  request_type?: 'create' | 'update' | 'delete';
+  target_address_id?: number;
   requested_ip?: string;
   status?: string;
   hostname?: string;
@@ -267,7 +269,7 @@ export const approveIPRequest = async (
     owner?: string;
     description?: string;
   }
-): Promise<{ address: IPAddress; request: IPRequest }> => {
+): Promise<{ approved_type: string; address?: IPAddress }> => {
   const res = await api.post(`/requests/${id}/approve`, data || {});
   return res.data;
 };

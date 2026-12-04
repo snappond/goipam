@@ -15,23 +15,25 @@ import (
 )
 
 type CreateIPRequestPayload struct {
-	SubnetID      uint   `json:"subnet_id"`
-	RequestedIP   string `json:"requested_ip"`
-	Status        string `json:"status"`
-	Hostname      string `json:"hostname"`
-	MACAddress    string `json:"mac_address"`
-	RequesterName string `json:"requester_name"`
-	Owner         string `json:"owner"`
-	Description   string `json:"description"`
+	SubnetID        uint   `json:"subnet_id"`
+	RequestType     string `json:"request_type"` // create, update, delete
+	TargetAddressID *uint  `json:"target_address_id"`
+	RequestedIP     string `json:"requested_ip"`
+	Status          string `json:"status"`
+	Hostname        string `json:"hostname"`
+	MACAddress      string `json:"mac_address"`
+	RequesterName   string `json:"requester_name"`
+	Owner           string `json:"owner"`
+	Description     string `json:"description"`
 }
 
 type ApproveIPRequestPayload struct {
-	IPAddress   string `json:"ip_address"`
-	Status      string `json:"status"`
-	Hostname    string `json:"hostname"`
-	MACAddress  string `json:"mac_address"`
-	Owner       string `json:"owner"`
-	Description string `json:"description"`
+	IPAddress   *string `json:"ip_address"`
+	Status      *string `json:"status"`
+	Hostname    *string `json:"hostname"`
+	MACAddress  *string `json:"mac_address"`
+	Owner       *string `json:"owner"`
+	Description *string `json:"description"`
 }
 
 type RejectIPRequestPayload struct {
@@ -47,7 +49,23 @@ func isAllowedIPStatus(status string) bool {
 	}
 }
 
-// ListIPRequests は登録依頼一覧を取得します（デフォルトは pending のみ）
+func isAllowedRequestType(reqType string) bool {
+	switch reqType {
+	case "create", "update", "delete":
+		return true
+	default:
+		return false
+	}
+}
+
+func resolveOptionalString(override *string, fallback string) string {
+	if override != nil {
+		return strings.TrimSpace(*override)
+	}
+	return fallback
+}
+
+// ListIPRequests は依頼一覧を取得します（デフォルトは pending のみ）
 func ListIPRequests(c echo.Context) error {
 	query := database.DB.Model(&models.IPRequest{})
 
@@ -72,8 +90,8 @@ func ListIPRequests(c echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, echo.Map{"error": err.Error()})
 	}
 
-	// サブネット名・CIDRを付与
 	if len(requests) > 0 {
+		// サブネット名・CIDRを付与
 		var subnets []models.Subnet
 		if err := database.DB.Find(&subnets).Error; err == nil {
 			subnetMap := make(map[uint]models.Subnet, len(subnets))
@@ -87,20 +105,49 @@ func ListIPRequests(c echo.Context) error {
 				}
 			}
 		}
+
+		// 修正・削除依頼に対して現在のIPアドレス情報を付与
+		var targetIDs []uint
+		for _, r := range requests {
+			if r.TargetAddressID != nil {
+				targetIDs = append(targetIDs, *r.TargetAddressID)
+			}
+		}
+		if len(targetIDs) > 0 {
+			var addrs []models.IPAddress
+			if err := database.DB.Where("id IN ?", targetIDs).Find(&addrs).Error; err == nil {
+				addrMap := make(map[uint]models.IPAddress, len(addrs))
+				for _, a := range addrs {
+					addrMap[a.ID] = a
+				}
+				for i := range requests {
+					if requests[i].TargetAddressID != nil {
+						if addr, ok := addrMap[*requests[i].TargetAddressID]; ok {
+							addrCopy := addr
+							requests[i].CurrentAddress = &addrCopy
+						}
+					}
+				}
+			}
+		}
 	}
 
 	return c.JSON(http.StatusOK, requests)
 }
 
-// CreateIPRequest は読み取りモード等から管理者へIP登録依頼を送信します
+// CreateIPRequest は読み取りモード等から管理者へIP登録・修正・削除依頼を送信します
 func CreateIPRequest(c echo.Context) error {
 	var payload CreateIPRequestPayload
 	if err := c.Bind(&payload); err != nil {
 		return c.JSON(http.StatusBadRequest, echo.Map{"error": "invalid request body"})
 	}
 
-	if payload.SubnetID == 0 {
-		return c.JSON(http.StatusBadRequest, echo.Map{"error": "対象サブネットを指定してください"})
+	reqType := strings.TrimSpace(payload.RequestType)
+	if reqType == "" {
+		reqType = "create"
+	}
+	if !isAllowedRequestType(reqType) {
+		return c.JSON(http.StatusBadRequest, echo.Map{"error": "不正な依頼種別です"})
 	}
 
 	requesterName := strings.TrimSpace(payload.RequesterName)
@@ -108,59 +155,127 @@ func CreateIPRequest(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"error": "依頼者名を入力してください"})
 	}
 
+	var req models.IPRequest
 	var subnet models.Subnet
-	if err := database.DB.First(&subnet, payload.SubnetID).Error; err != nil {
-		return c.JSON(http.StatusNotFound, echo.Map{"error": "指定されたサブネットが見つかりません"})
-	}
 
-	requestedIP := strings.TrimSpace(payload.RequestedIP)
-	if requestedIP != "" {
-		ip := net.ParseIP(requestedIP)
-		if ip == nil || ip.To4() == nil {
-			return c.JSON(http.StatusBadRequest, echo.Map{"error": "有効なIPv4アドレスを入力してください"})
+	switch reqType {
+	case "create":
+		if payload.SubnetID == 0 {
+			return c.JSON(http.StatusBadRequest, echo.Map{"error": "対象サブネットを指定してください"})
 		}
-		requestedIP = ip.To4().String()
-
-		_, ipNet, _ := net.ParseCIDR(subnet.CIDR)
-		if !ipNet.Contains(ip) {
-			return c.JSON(http.StatusBadRequest, echo.Map{"error": "指定されたIPアドレスはサブネット範囲外です"})
+		if err := database.DB.First(&subnet, payload.SubnetID).Error; err != nil {
+			return c.JSON(http.StatusNotFound, echo.Map{"error": "指定されたサブネットが見つかりません"})
 		}
 
-		var existingCount int64
-		database.DB.Model(&models.IPAddress{}).
-			Where("subnet_id = ? AND ip_address = ?", subnet.ID, requestedIP).
-			Count(&existingCount)
-		if existingCount > 0 {
-			return c.JSON(http.StatusConflict, echo.Map{"error": "このIPアドレスは既に台帳に登録されています"})
+		requestedIP := strings.TrimSpace(payload.RequestedIP)
+		if requestedIP != "" {
+			ip := net.ParseIP(requestedIP)
+			if ip == nil || ip.To4() == nil {
+				return c.JSON(http.StatusBadRequest, echo.Map{"error": "有効なIPv4アドレスを入力してください"})
+			}
+			requestedIP = ip.To4().String()
+
+			_, ipNet, _ := net.ParseCIDR(subnet.CIDR)
+			if !ipNet.Contains(ip) {
+				return c.JSON(http.StatusBadRequest, echo.Map{"error": "指定されたIPアドレスはサブネット範囲外です"})
+			}
+
+			var existingCount int64
+			database.DB.Model(&models.IPAddress{}).
+				Where("subnet_id = ? AND ip_address = ?", subnet.ID, requestedIP).
+				Count(&existingCount)
+			if existingCount > 0 {
+				return c.JSON(http.StatusConflict, echo.Map{"error": "このIPアドレスは既に台帳に登録されています"})
+			}
+
+			var pendingCount int64
+			database.DB.Model(&models.IPRequest{}).
+				Where("subnet_id = ? AND requested_ip = ? AND request_type = ? AND request_status = ?", subnet.ID, requestedIP, "create", "pending").
+				Count(&pendingCount)
+			if pendingCount > 0 {
+				return c.JSON(http.StatusConflict, echo.Map{"error": "このIPアドレスに対して既に承認待ちの登録依頼が存在します"})
+			}
+		}
+
+		status := strings.TrimSpace(payload.Status)
+		if status == "" {
+			status = "active"
+		}
+		if !isAllowedIPStatus(status) {
+			return c.JSON(http.StatusBadRequest, echo.Map{"error": "不正なステータスです"})
+		}
+
+		req = models.IPRequest{
+			SubnetID:      subnet.ID,
+			RequestType:   "create",
+			RequestedIP:   requestedIP,
+			Status:        status,
+			Hostname:      strings.TrimSpace(payload.Hostname),
+			MACAddress:    strings.TrimSpace(payload.MACAddress),
+			RequesterName: requesterName,
+			Owner:         strings.TrimSpace(payload.Owner),
+			Description:   strings.TrimSpace(payload.Description),
+			RequestStatus: "pending",
+		}
+
+	case "update", "delete":
+		if payload.TargetAddressID == nil || *payload.TargetAddressID == 0 {
+			return c.JSON(http.StatusBadRequest, echo.Map{"error": "対象のIPアドレスIDを指定してください"})
+		}
+
+		var targetAddr models.IPAddress
+		if err := database.DB.First(&targetAddr, *payload.TargetAddressID).Error; err != nil {
+			return c.JSON(http.StatusNotFound, echo.Map{"error": "対象のIPアドレスが見つかりません"})
+		}
+		if err := database.DB.First(&subnet, targetAddr.SubnetID).Error; err != nil {
+			return c.JSON(http.StatusNotFound, echo.Map{"error": "対象サブネットが見つかりません"})
 		}
 
 		var pendingCount int64
 		database.DB.Model(&models.IPRequest{}).
-			Where("subnet_id = ? AND requested_ip = ? AND request_status = ?", subnet.ID, requestedIP, "pending").
+			Where("target_address_id = ? AND request_status = ?", targetAddr.ID, "pending").
 			Count(&pendingCount)
 		if pendingCount > 0 {
-			return c.JSON(http.StatusConflict, echo.Map{"error": "このIPアドレスに対して既に承認待ちの依頼が存在します"})
+			return c.JSON(http.StatusConflict, echo.Map{"error": "このIPアドレスには既に承認待ちの修正・削除依頼があります"})
 		}
-	}
 
-	status := strings.TrimSpace(payload.Status)
-	if status == "" {
-		status = "active"
-	}
-	if !isAllowedIPStatus(status) {
-		return c.JSON(http.StatusBadRequest, echo.Map{"error": "不正なステータスです"})
-	}
+		if reqType == "update" {
+			status := strings.TrimSpace(payload.Status)
+			if status == "" {
+				status = targetAddr.Status
+			}
+			if !isAllowedIPStatus(status) {
+				return c.JSON(http.StatusBadRequest, echo.Map{"error": "不正なステータスです"})
+			}
 
-	req := models.IPRequest{
-		SubnetID:      subnet.ID,
-		RequestedIP:   requestedIP,
-		Status:        status,
-		Hostname:      strings.TrimSpace(payload.Hostname),
-		MACAddress:    strings.TrimSpace(payload.MACAddress),
-		RequesterName: requesterName,
-		Owner:         strings.TrimSpace(payload.Owner),
-		Description:   strings.TrimSpace(payload.Description),
-		RequestStatus: "pending",
+			req = models.IPRequest{
+				SubnetID:        subnet.ID,
+				RequestType:     "update",
+				TargetAddressID: &targetAddr.ID,
+				RequestedIP:     targetAddr.IPAddress,
+				Status:          status,
+				Hostname:        strings.TrimSpace(payload.Hostname),
+				MACAddress:      strings.TrimSpace(payload.MACAddress),
+				RequesterName:   requesterName,
+				Owner:           strings.TrimSpace(payload.Owner),
+				Description:     strings.TrimSpace(payload.Description),
+				RequestStatus:   "pending",
+			}
+		} else {
+			req = models.IPRequest{
+				SubnetID:        subnet.ID,
+				RequestType:     "delete",
+				TargetAddressID: &targetAddr.ID,
+				RequestedIP:     targetAddr.IPAddress,
+				Status:          targetAddr.Status,
+				Hostname:        targetAddr.Hostname,
+				MACAddress:      targetAddr.MACAddress,
+				RequesterName:   requesterName,
+				Owner:           targetAddr.Owner,
+				Description:     strings.TrimSpace(payload.Description),
+				RequestStatus:   "pending",
+			}
+		}
 	}
 
 	if err := database.DB.Create(&req).Error; err != nil {
@@ -172,7 +287,7 @@ func CreateIPRequest(c echo.Context) error {
 	return c.JSON(http.StatusCreated, req)
 }
 
-// ApproveIPRequest は登録依頼を承認し、IPアドレス台帳へ正式登録します（編集モード専用）
+// ApproveIPRequest は依頼を承認して台帳へ反映（登録・修正・削除）し、依頼レコードを削除します（編集モード専用）
 func ApproveIPRequest(c echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
@@ -184,109 +299,129 @@ func ApproveIPRequest(c echo.Context) error {
 		return c.JSON(http.StatusBadRequest, echo.Map{"error": "invalid request body"})
 	}
 
-	var createdAddr models.IPAddress
-	var updatedReq models.IPRequest
+	var resultAddr *models.IPAddress
+	var approvedType string
 
 	txErr := database.DB.Transaction(func(tx *gorm.DB) error {
 		var ipReq models.IPRequest
 		if err := tx.First(&ipReq, uint(id)).Error; err != nil {
-			return echo.NewHTTPError(http.StatusNotFound, "登録依頼が見つかりません")
+			return echo.NewHTTPError(http.StatusNotFound, "依頼が見つかりません")
 		}
 		if ipReq.RequestStatus != "pending" {
 			return echo.NewHTTPError(http.StatusConflict, "この依頼は既に処理済みです")
 		}
 
-		var subnet models.Subnet
-		if err := tx.First(&subnet, ipReq.SubnetID).Error; err != nil {
-			return echo.NewHTTPError(http.StatusNotFound, "対象サブネットが見つかりません")
+		approvedType = ipReq.RequestType
+		if approvedType == "" {
+			approvedType = "create"
 		}
 
-		targetIP := strings.TrimSpace(payload.IPAddress)
-		if targetIP == "" {
-			targetIP = ipReq.RequestedIP
-		}
-
-		// IPがおまかせ（未指定）の場合は最初の空きIPを自動取得
-		if targetIP == "" {
-			var usedIPs []string
-			tx.Model(&models.IPAddress{}).Where("subnet_id = ?", subnet.ID).Pluck("ip_address", &usedIPs)
-			freeIP, err := services.FindFirstFreeIP(subnet.CIDR, usedIPs, subnet.DHCPStartIP, subnet.DHCPEndIP)
-			if err != nil {
-				return echo.NewHTTPError(http.StatusConflict, "空きIPが見つかりませんでした: "+err.Error())
+		switch approvedType {
+		case "create":
+			var subnet models.Subnet
+			if err := tx.First(&subnet, ipReq.SubnetID).Error; err != nil {
+				return echo.NewHTTPError(http.StatusNotFound, "対象サブネットが見つかりません")
 			}
-			targetIP = freeIP
-		} else {
-			ip := net.ParseIP(targetIP)
-			if ip == nil || ip.To4() == nil {
-				return echo.NewHTTPError(http.StatusBadRequest, "有効なIPv4アドレスを指定してください")
+
+			targetIP := resolveOptionalString(payload.IPAddress, ipReq.RequestedIP)
+			if targetIP == "" {
+				var usedIPs []string
+				tx.Model(&models.IPAddress{}).Where("subnet_id = ?", subnet.ID).Pluck("ip_address", &usedIPs)
+				freeIP, err := services.FindFirstFreeIP(subnet.CIDR, usedIPs, subnet.DHCPStartIP, subnet.DHCPEndIP)
+				if err != nil {
+					return echo.NewHTTPError(http.StatusConflict, "空きIPが見つかりませんでした: "+err.Error())
+				}
+				targetIP = freeIP
+			} else {
+				ip := net.ParseIP(targetIP)
+				if ip == nil || ip.To4() == nil {
+					return echo.NewHTTPError(http.StatusBadRequest, "有効なIPv4アドレスを指定してください")
+				}
+				targetIP = ip.To4().String()
+
+				_, ipNet, _ := net.ParseCIDR(subnet.CIDR)
+				if !ipNet.Contains(ip) {
+					return echo.NewHTTPError(http.StatusBadRequest, "指定されたIPアドレスはサブネット範囲外です")
+				}
 			}
-			targetIP = ip.To4().String()
 
-			_, ipNet, _ := net.ParseCIDR(subnet.CIDR)
-			if !ipNet.Contains(ip) {
-				return echo.NewHTTPError(http.StatusBadRequest, "指定されたIPアドレスはサブネット範囲外です")
+			status := resolveOptionalString(payload.Status, ipReq.Status)
+			if !isAllowedIPStatus(status) {
+				return echo.NewHTTPError(http.StatusBadRequest, "不正なステータスです")
+			}
+
+			owner := resolveOptionalString(payload.Owner, ipReq.Owner)
+			if owner == "" {
+				owner = ipReq.RequesterName
+			}
+
+			addr := models.IPAddress{
+				SubnetID:    subnet.ID,
+				IPAddress:   targetIP,
+				Status:      status,
+				AliveStatus: "unknown",
+				Hostname:    resolveOptionalString(payload.Hostname, ipReq.Hostname),
+				MACAddress:  resolveOptionalString(payload.MACAddress, ipReq.MACAddress),
+				Description: resolveOptionalString(payload.Description, ipReq.Description),
+				Owner:       owner,
+			}
+
+			if err := tx.Create(&addr).Error; err != nil {
+				return echo.NewHTTPError(http.StatusConflict, "IPアドレスの登録に失敗しました（既に登録済みの可能性があります）")
+			}
+
+			// discovered_hosts にあれば registered に更新
+			tx.Model(&models.DiscoveredHost{}).
+				Where("subnet_id = ? AND ip_address = ?", subnet.ID, targetIP).
+				Update("status", "registered")
+
+			resultAddr = &addr
+
+		case "update":
+			if ipReq.TargetAddressID == nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "対象のIPアドレスIDが指定されていません")
+			}
+			var addr models.IPAddress
+			if err := tx.First(&addr, *ipReq.TargetAddressID).Error; err != nil {
+				return echo.NewHTTPError(http.StatusNotFound, "対象のIPアドレスが見つかりません（既に削除されている可能性があります）")
+			}
+
+			status := resolveOptionalString(payload.Status, ipReq.Status)
+			if !isAllowedIPStatus(status) {
+				return echo.NewHTTPError(http.StatusBadRequest, "不正なステータスです")
+			}
+
+			updates := map[string]interface{}{
+				"status":      status,
+				"hostname":    resolveOptionalString(payload.Hostname, ipReq.Hostname),
+				"mac_address": resolveOptionalString(payload.MACAddress, ipReq.MACAddress),
+				"owner":       resolveOptionalString(payload.Owner, ipReq.Owner),
+				"description": resolveOptionalString(payload.Description, ipReq.Description),
+			}
+			if err := tx.Model(&addr).Updates(updates).Error; err != nil {
+				return err
+			}
+			tx.First(&addr, addr.ID)
+			resultAddr = &addr
+
+		case "delete":
+			if ipReq.TargetAddressID == nil {
+				return echo.NewHTTPError(http.StatusBadRequest, "対象のIPアドレスIDが指定されていません")
+			}
+			var addr models.IPAddress
+			if err := tx.First(&addr, *ipReq.TargetAddressID).Error; err != nil {
+				return echo.NewHTTPError(http.StatusNotFound, "対象のIPアドレスが見つかりません（既に削除されている可能性があります）")
+			}
+			if err := tx.Delete(&addr).Error; err != nil {
+				return err
 			}
 		}
 
-		status := ipReq.Status
-		if strings.TrimSpace(payload.Status) != "" {
-			status = strings.TrimSpace(payload.Status)
-		}
-		if !isAllowedIPStatus(status) {
-			return echo.NewHTTPError(http.StatusBadRequest, "不正なステータスです")
-		}
-
-		hostname := ipReq.Hostname
-		if payload.Hostname != "" {
-			hostname = strings.TrimSpace(payload.Hostname)
-		}
-		mac := ipReq.MACAddress
-		if payload.MACAddress != "" {
-			mac = strings.TrimSpace(payload.MACAddress)
-		}
-		owner := ipReq.Owner
-		if payload.Owner != "" {
-			owner = strings.TrimSpace(payload.Owner)
-		}
-		if owner == "" {
-			owner = ipReq.RequesterName
-		}
-		description := ipReq.Description
-		if payload.Description != "" {
-			description = strings.TrimSpace(payload.Description)
-		}
-
-		addr := models.IPAddress{
-			SubnetID:    subnet.ID,
-			IPAddress:   targetIP,
-			Status:      status,
-			AliveStatus: "unknown",
-			Hostname:    hostname,
-			MACAddress:  mac,
-			Description: description,
-			Owner:       owner,
-		}
-
-		if err := tx.Create(&addr).Error; err != nil {
-			return echo.NewHTTPError(http.StatusConflict, "IPアドレスの登録に失敗しました（既に登録済みの可能性があります）")
-		}
-
-		// discovered_hosts にあれば registered に更新
-		tx.Model(&models.DiscoveredHost{}).
-			Where("subnet_id = ? AND ip_address = ?", subnet.ID, targetIP).
-			Update("status", "registered")
-
-		if err := tx.Model(&ipReq).Updates(map[string]interface{}{
-			"request_status": "approved",
-			"requested_ip":   targetIP,
-		}).Error; err != nil {
+		// 承認時に依頼レコードを削除
+		if err := tx.Delete(&ipReq).Error; err != nil {
 			return err
 		}
 
-		ipReq.RequestStatus = "approved"
-		ipReq.RequestedIP = targetIP
-		createdAddr = addr
-		updatedReq = ipReq
 		return nil
 	})
 
@@ -298,12 +433,12 @@ func ApproveIPRequest(c echo.Context) error {
 	}
 
 	return c.JSON(http.StatusOK, echo.Map{
-		"address": createdAddr,
-		"request": updatedReq,
+		"approved_type": approvedType,
+		"address":       resultAddr,
 	})
 }
 
-// RejectIPRequest は登録依頼を却下します（編集モード専用）
+// RejectIPRequest は依頼を却下します（編集モード専用）
 func RejectIPRequest(c echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
@@ -312,7 +447,7 @@ func RejectIPRequest(c echo.Context) error {
 
 	var ipReq models.IPRequest
 	if err := database.DB.First(&ipReq, uint(id)).Error; err != nil {
-		return c.JSON(http.StatusNotFound, echo.Map{"error": "登録依頼が見つかりません"})
+		return c.JSON(http.StatusNotFound, echo.Map{"error": "依頼が見つかりません"})
 	}
 	if ipReq.RequestStatus != "pending" {
 		return c.JSON(http.StatusConflict, echo.Map{"error": "この依頼は既に処理済みです"})
@@ -332,7 +467,7 @@ func RejectIPRequest(c echo.Context) error {
 	return c.JSON(http.StatusOK, ipReq)
 }
 
-// DeleteIPRequest は登録依頼を削除します（編集モード専用）
+// DeleteIPRequest は依頼レコードを削除します（編集モード専用）
 func DeleteIPRequest(c echo.Context) error {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
