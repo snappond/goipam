@@ -1,5 +1,25 @@
 import axios from 'axios';
-import { Subnet, IPAddress, DiscoveredHost, ScanStatusResult, DiscoveryResult, SinglePingResult } from '../types';
+import {
+  Subnet,
+  IPAddress,
+  DiscoveredHost,
+  ScanStatusResult,
+  DiscoveryResult,
+  SinglePingResult,
+  AuthStatus,
+  IPRequest,
+} from '../types';
+
+const TOKEN_STORAGE_KEY = 'goipam_edit_token';
+
+export const getStoredToken = (): string | null => localStorage.getItem(TOKEN_STORAGE_KEY);
+export const setStoredToken = (token: string) => localStorage.setItem(TOKEN_STORAGE_KEY, token);
+export const clearStoredToken = () => localStorage.removeItem(TOKEN_STORAGE_KEY);
+
+let authRequiredHandler: (() => void) | null = null;
+export const setOnAuthRequired = (handler: () => void) => {
+  authRequiredHandler = handler;
+};
 
 const api = axios.create({
   baseURL: '/api',
@@ -7,6 +27,76 @@ const api = axios.create({
     'Content-Type': 'application/json',
   },
 });
+
+api.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (res) => res,
+  (err) => {
+    if (
+      err.response?.status === 401 &&
+      err.response?.data?.code === 'EDIT_MODE_REQUIRED'
+    ) {
+      clearStoredToken();
+      if (authRequiredHandler) {
+        authRequiredHandler();
+      }
+    }
+    return Promise.reject(err);
+  }
+);
+
+// 認証・モード管理関連
+export const getAuthStatus = async (): Promise<AuthStatus> => {
+  const res = await api.get('/auth/status');
+  return res.data;
+};
+
+export const setupAuth = async (data: {
+  enable: boolean;
+  password?: string;
+}): Promise<AuthStatus & { token?: string }> => {
+  const res = await api.post('/auth/setup', data);
+  if (res.data.token) {
+    setStoredToken(res.data.token);
+  } else if (!res.data.auth_enabled) {
+    clearStoredToken();
+  }
+  return res.data;
+};
+
+export const loginEditMode = async (
+  password: string
+): Promise<{ token: string; is_edit_mode: boolean }> => {
+  const res = await api.post('/auth/login', { password });
+  if (res.data.token) {
+    setStoredToken(res.data.token);
+  }
+  return res.data;
+};
+
+export const updateEditPassword = async (data: {
+  current_password?: string;
+  new_password: string;
+}): Promise<AuthStatus & { token?: string }> => {
+  const res = await api.put('/auth/password', data);
+  if (res.data.token) {
+    setStoredToken(res.data.token);
+  }
+  return res.data;
+};
+
+export const disableAuth = async (currentPassword?: string): Promise<AuthStatus> => {
+  const res = await api.post('/auth/disable', { current_password: currentPassword || '' });
+  clearStoredToken();
+  return res.data;
+};
 
 // サブネット関連
 export const getSubnets = async (): Promise<Subnet[]> => {
@@ -142,5 +232,57 @@ export const clearDiscoveredHosts = async (subnetId: number): Promise<void> => {
 
 export const batchDeleteDiscoveredHosts = async (ids: number[]): Promise<void> => {
   await api.post('/discovered/batch-delete', { ids });
+};
+
+// IP登録依頼関連
+export const getIPRequests = async (params?: {
+  subnet_id?: number;
+  status?: 'pending' | 'approved' | 'rejected' | 'all';
+}): Promise<IPRequest[]> => {
+  const res = await api.get('/requests', { params });
+  return res.data;
+};
+
+export const createIPRequest = async (data: {
+  subnet_id: number;
+  requested_ip?: string;
+  status?: string;
+  hostname?: string;
+  mac_address?: string;
+  requester_name: string;
+  owner?: string;
+  description?: string;
+}): Promise<IPRequest> => {
+  const res = await api.post('/requests', data);
+  return res.data;
+};
+
+export const approveIPRequest = async (
+  id: number,
+  data?: {
+    ip_address?: string;
+    status?: string;
+    hostname?: string;
+    mac_address?: string;
+    owner?: string;
+    description?: string;
+  }
+): Promise<{ address: IPAddress; request: IPRequest }> => {
+  const res = await api.post(`/requests/${id}/approve`, data || {});
+  return res.data;
+};
+
+export const rejectIPRequest = async (
+  id: number,
+  rejectReason?: string
+): Promise<IPRequest> => {
+  const res = await api.post(`/requests/${id}/reject`, {
+    reject_reason: rejectReason || '',
+  });
+  return res.data;
+};
+
+export const deleteIPRequest = async (id: number): Promise<void> => {
+  await api.delete(`/requests/${id}`);
 };
 

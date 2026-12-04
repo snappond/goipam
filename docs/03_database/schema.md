@@ -13,6 +13,7 @@
 erDiagram
     subnets ||--o{ ip_addresses : "contains"
     subnets ||--o{ discovered_hosts : "detects"
+    subnets ||--o{ ip_requests : "receives"
 
     subnets {
         bigint id PK
@@ -58,6 +59,31 @@ erDiagram
         varchar status "状態 (pending, registered, ignored)"
         timestamp discovered_at "検出日時"
         timestamp created_at
+        timestamp updated_at
+    }
+
+    ip_requests {
+        bigint id PK
+        bigint subnet_id FK "対象サブネットID"
+        varchar requested_ip "希望IPアドレス (空欄でおまかせ)"
+        varchar status "希望ステータス"
+        varchar hostname "ホスト名"
+        varchar mac_address "MACアドレス"
+        varchar requester_name "依頼者名"
+        varchar owner "担当者"
+        text description "用途・メモ"
+        varchar request_status "状態 (pending, approved, rejected)"
+        text reject_reason "却下理由"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    app_settings {
+        bigint id PK "シングルトン (ID=1)"
+        boolean auth_initialized "初期セットアップ済みフラグ"
+        boolean auth_enabled "編集パスワード保護有効フラグ"
+        varchar password_hash "bcryptハッシュ"
+        varchar token_secret "HMAC署名鍵"
         timestamp updated_at
     }
 ```
@@ -132,4 +158,41 @@ erDiagram
   - `fk_discovered_hosts_subnet`: `subnet_id` REFERENCES `subnets(id)` ON DELETE CASCADE
 - **インデックス**:
   - `idx_discovered_hosts_subnet_ip`: UNIQUE (`subnet_id`, `ip_address`)
+
+---
+
+### 3.4 `ip_requests` テーブル (IP登録依頼)
+| カラム名 | データ型 | NULL | 初期値 | 説明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | BIGSERIAL | NO | (自動) | 依頼ID (主キー) |
+| `subnet_id` | BIGINT | NO | | 対象サブネットID (外部キー) |
+| `requested_ip` | VARCHAR(15) | YES | '' | 希望IPアドレス（空文字の場合はおまかせ） |
+| `status` | VARCHAR(20) | NO | 'active' | 希望管理ステータス (`active`, `reserved`, `dhcp`) |
+| `hostname` | VARCHAR(255) | YES | NULL | ホスト名 |
+| `mac_address` | VARCHAR(20) | YES | NULL | MACアドレス |
+| `requester_name` | VARCHAR(100) | NO | | 依頼者名 |
+| `owner` | VARCHAR(100) | YES | NULL | 担当者・部署 |
+| `description` | TEXT | YES | NULL | 用途・依頼メモ |
+| `request_status` | VARCHAR(20) | NO | 'pending' | 依頼ステータス (`pending`, `approved`, `rejected`) |
+| `reject_reason` | TEXT | YES | NULL | 却下理由メモ |
+| `created_at` | TIMESTAMPTZ | NO | CURRENT_TIMESTAMP | 作成日時 |
+| `updated_at` | TIMESTAMPTZ | NO | CURRENT_TIMESTAMP | 更新日時 |
+
+- **外部キー**:
+  - `fk_ip_requests_subnet`: `subnet_id` REFERENCES `subnets(id)` ON DELETE CASCADE
+- **インデックス**:
+  - `idx_ip_requests_subnet_id`: (`subnet_id`)
+  - `idx_ip_requests_status`: (`request_status`)
+
+---
+
+### 3.5 `app_settings` テーブル (アプリ設定・編集保護)
+| カラム名 | データ型 | NULL | 初期値 | 説明 |
+| :--- | :--- | :---: | :--- | :--- |
+| `id` | BIGINT | NO | 1 | シングルトンレコードID |
+| `auth_initialized` | BOOLEAN | NO | false | 初回セットアップ完了フラグ |
+| `auth_enabled` | BOOLEAN | NO | false | 編集パスワード保護が有効か（false時は常時編集モード） |
+| `password_hash` | VARCHAR(255) | YES | '' | bcryptハッシュ化された編集用パスワード |
+| `token_secret` | VARCHAR(64) | YES | '' | 編集トークン署名用ランダムシークレット |
+| `updated_at` | TIMESTAMPTZ | NO | CURRENT_TIMESTAMP | 更新日時 |
 

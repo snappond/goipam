@@ -42,6 +42,8 @@ func InitDB(cfg *config.Config) (*gorm.DB, error) {
 		&models.Subnet{},
 		&models.IPAddress{},
 		&models.DiscoveredHost{},
+		&models.AppSetting{},
+		&models.IPRequest{},
 	)
 	if err != nil {
 		return nil, err

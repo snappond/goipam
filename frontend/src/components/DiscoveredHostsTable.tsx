@@ -6,18 +6,22 @@ import {
   batchDeleteDiscoveredHosts,
   clearDiscoveredHosts,
 } from '../api/client';
-import { Radio, Check, Trash2, Clock, Globe, CheckSquare, Square, XCircle } from 'lucide-react';
+import { Radio, Check, Trash2, Clock, Globe, CheckSquare, Square, XCircle, Send } from 'lucide-react';
 
 interface DiscoveredHostsTableProps {
   subnetId: number;
   hosts: DiscoveredHost[];
   onRefresh: () => void;
+  isEditMode: boolean;
+  onRequestHost?: (host: DiscoveredHost) => void;
 }
 
 export const DiscoveredHostsTable: React.FC<DiscoveredHostsTableProps> = ({
   subnetId,
   hosts,
   onRefresh,
+  isEditMode,
+  onRequestHost,
 }) => {
   const [processingId, setProcessingId] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
@@ -128,51 +132,53 @@ export const DiscoveredHostsTable: React.FC<DiscoveredHostsTableProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* 操作バー */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-xs">
-        <div className="flex items-center space-x-3">
-          <button
-            onClick={handleToggleSelectAll}
-            className="flex items-center space-x-1.5 font-medium text-slate-700 hover:text-slate-900 px-2 py-1 rounded hover:bg-slate-100 transition-colors"
-          >
-            {isAllSelected ? (
-              <CheckSquare className="w-4 h-4 text-blue-600" />
-            ) : (
-              <Square className="w-4 h-4 text-slate-400" />
-            )}
-            <span>{isAllSelected ? '選択全解除' : 'すべて選択'}</span>
-          </button>
-
-          {selectedIds.size > 0 && (
-            <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-              {selectedIds.size} 件選択中
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center space-x-2">
-          {selectedIds.size > 0 && (
+      {/* 操作バー（編集モードのみ表示） */}
+      {isEditMode && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3.5 rounded-xl border border-slate-200 shadow-sm text-xs">
+          <div className="flex items-center space-x-3">
             <button
-              onClick={handleBatchDelete}
-              disabled={isBatchProcessing}
-              className="inline-flex items-center space-x-1 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-lg border border-rose-200 transition-colors shadow-sm disabled:opacity-50"
+              onClick={handleToggleSelectAll}
+              className="flex items-center space-x-1.5 font-medium text-slate-700 hover:text-slate-900 px-2 py-1 rounded hover:bg-slate-100 transition-colors"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>選択した {selectedIds.size} 件を削除</span>
+              {isAllSelected ? (
+                <CheckSquare className="w-4 h-4 text-blue-600" />
+              ) : (
+                <Square className="w-4 h-4 text-slate-400" />
+              )}
+              <span>{isAllSelected ? '選択全解除' : 'すべて選択'}</span>
             </button>
-          )}
 
-          <button
-            onClick={handleClearAll}
-            disabled={isBatchProcessing}
-            className="inline-flex items-center space-x-1 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-rose-600 font-medium rounded-lg border border-slate-200 transition-colors disabled:opacity-50"
-            title="未登録ホスト一覧をすべて空にします"
-          >
-            <XCircle className="w-3.5 h-3.5" />
-            <span>全件クリア</span>
-          </button>
+            {selectedIds.size > 0 && (
+              <span className="font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
+                {selectedIds.size} 件選択中
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center space-x-2">
+            {selectedIds.size > 0 && (
+              <button
+                onClick={handleBatchDelete}
+                disabled={isBatchProcessing}
+                className="inline-flex items-center space-x-1 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold rounded-lg border border-rose-200 transition-colors shadow-sm disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>選択した {selectedIds.size} 件を削除</span>
+              </button>
+            )}
+
+            <button
+              onClick={handleClearAll}
+              disabled={isBatchProcessing}
+              className="inline-flex items-center space-x-1 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 text-slate-600 hover:text-rose-600 font-medium rounded-lg border border-slate-200 transition-colors disabled:opacity-50"
+              title="未登録ホスト一覧をすべて空にします"
+            >
+              <XCircle className="w-3.5 h-3.5" />
+              <span>全件クリア</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* テーブル */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
@@ -180,14 +186,16 @@ export const DiscoveredHostsTable: React.FC<DiscoveredHostsTableProps> = ({
           <table className="min-w-full divide-y divide-slate-200 text-sm">
             <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider text-left">
               <tr>
-                <th className="w-10 px-4 py-3 text-center">
-                  <input
-                    type="checkbox"
-                    checked={isAllSelected}
-                    onChange={handleToggleSelectAll}
-                    className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
-                  />
-                </th>
+                {isEditMode && (
+                  <th className="w-10 px-4 py-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={isAllSelected}
+                      onChange={handleToggleSelectAll}
+                      className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
+                    />
+                  </th>
+                )}
                 <th className="px-6 py-3 font-semibold">IPアドレス</th>
                 <th className="px-6 py-3 font-semibold">逆引きホスト名</th>
                 <th className="px-6 py-3 font-semibold">MACアドレス</th>
@@ -198,7 +206,7 @@ export const DiscoveredHostsTable: React.FC<DiscoveredHostsTableProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-700">
               {hosts.map((host) => {
-                const isSelected = selectedIds.has(host.id);
+                const isSelected = isEditMode && selectedIds.has(host.id);
                 return (
                   <tr
                     key={host.id}
@@ -206,14 +214,16 @@ export const DiscoveredHostsTable: React.FC<DiscoveredHostsTableProps> = ({
                       isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'
                     }`}
                   >
-                    <td className="w-10 px-4 py-3.5 text-center">
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => handleToggleSelect(host.id)}
-                        className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
-                      />
-                    </td>
+                    {isEditMode && (
+                      <td className="w-10 px-4 py-3.5 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleSelect(host.id)}
+                          className="rounded text-blue-600 focus:ring-blue-500 w-4 h-4 cursor-pointer"
+                        />
+                      </td>
+                    )}
                     <td className="px-6 py-3.5 whitespace-nowrap font-mono font-medium text-slate-900">
                       <div className="flex items-center space-x-2">
                         <span className="w-2 h-2 rounded-full bg-emerald-500" />
@@ -245,24 +255,36 @@ export const DiscoveredHostsTable: React.FC<DiscoveredHostsTableProps> = ({
                       </div>
                     </td>
                     <td className="px-6 py-3.5 whitespace-nowrap text-right">
-                      <div className="flex items-center justify-end space-x-2">
-                        <button
-                          onClick={() => handleRegister(host)}
-                          disabled={processingId === host.id}
-                          className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors shadow-sm disabled:opacity-50"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>正式登録</span>
-                        </button>
-                        <button
-                          onClick={() => handleDelete(host.id)}
-                          disabled={processingId === host.id}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                          title="無視して削除"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
+                      {isEditMode ? (
+                        <div className="flex items-center justify-end space-x-2">
+                          <button
+                            onClick={() => handleRegister(host)}
+                            disabled={processingId === host.id}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg transition-colors shadow-sm disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>正式登録</span>
+                          </button>
+                          <button
+                            onClick={() => handleDelete(host.id)}
+                            disabled={processingId === host.id}
+                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            title="無視して削除"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        onRequestHost && (
+                          <button
+                            onClick={() => onRequestHost(host)}
+                            className="inline-flex items-center space-x-1 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 text-xs font-medium rounded-lg border border-blue-200 transition-colors"
+                          >
+                            <Send className="w-3.5 h-3.5" />
+                            <span>登録を依頼</span>
+                          </button>
+                        )
+                      )}
                     </td>
                   </tr>
                 );

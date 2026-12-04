@@ -221,3 +221,70 @@
 - **Method / Path**: `DELETE /api/discovered/:id`
 - **Response (204 No Content)**
 
+### 5.4 検出ホストを複数選択して一括削除
+- **Method / Path**: `POST /api/discovered/batch-delete`
+- **Request Body**: `{ "ids": [1, 2, 3] }`
+- **Response (204 No Content)**
+
+### 5.5 サブネット内の未登録検出ホストを全件クリア
+- **Method / Path**: `DELETE /api/subnets/:id/discovered`
+- **Response (204 No Content)**
+
+---
+
+## 6. 認証・編集モード保護 API (Auth & Mode API)
+
+> 編集パスワードが設定されている場合（`auth_enabled: true`）、変更・削除・スキャン系エンドポイントは `Authorization: Bearer <token>` ヘッダーが必須となります（未設定時は常時編集モードとして全API許可）。
+
+### 6.1 認証状態・現在のモード取得
+- **Method / Path**: `GET /api/auth/status`
+- **Response (200 OK)**: `{ "auth_initialized": true, "auth_enabled": true, "is_edit_mode": false }`
+
+### 6.2 初回セットアップ（パスワード設定またはスキップ）
+- **Method / Path**: `POST /api/auth/setup`
+- **Request Body**: `{ "enable": true, "password": "secret" }`（スキップ時は `{ "enable": false }`）
+- **Response (200 OK)**: 設定後の認証状態とトークン（`enable: true` 時）
+
+### 6.3 編集モードへログイン
+- **Method / Path**: `POST /api/auth/login`
+- **Request Body**: `{ "password": "secret" }`
+- **Response (200 OK)**: `{ "token": "...", "is_edit_mode": true, "expires_in": 86400 }`
+
+### 6.4 パスワード設定・変更 / 認証解除
+- **Method / Path**: `PUT /api/auth/password`（編集モード専用）
+- **Method / Path**: `POST /api/auth/disable`（編集モード専用・常時編集モードへ戻す）
+
+---
+
+## 7. IP登録依頼 API (IP Requests API)
+
+### 7.1 登録依頼一覧取得（読み取りモード可）
+- **Method / Path**: `GET /api/requests?subnet_id=1&status=pending`
+- **パラメータ**: `subnet_id` (任意), `status` (`pending` / `approved` / `rejected` / `all`)
+
+### 7.2 登録依頼送信（読み取りモード可）
+- **Method / Path**: `POST /api/requests`
+- **Request Body**:
+```json
+{
+  "subnet_id": 1,
+  "requested_ip": "192.168.1.50",
+  "status": "active",
+  "hostname": "app-01",
+  "mac_address": "aa:bb:cc:dd:ee:ff",
+  "requester_name": "佐藤 健太",
+  "owner": "開発チーム",
+  "description": "検証用VM"
+}
+```
+（※ `requested_ip` を省略・空欄にした場合は「空きIPおまかせ」として登録されます）
+
+### 7.3 登録依頼を承認して台帳登録（編集モード専用）
+- **Method / Path**: `POST /api/requests/:id/approve`
+- **Request Body (任意上書き)**: `ip_address`, `status`, `hostname`, `mac_address`, `owner`, `description`
+- **Response (200 OK)**: 作成された `address` と更新された `request`
+
+### 7.4 登録依頼を却下 / 削除（編集モード専用）
+- **Method / Path**: `POST /api/requests/:id/reject`（`{ "reject_reason": "..." }`）
+- **Method / Path**: `DELETE /api/requests/:id`
+

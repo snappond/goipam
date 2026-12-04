@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { Subnet, IPAddress, DiscoveredHost, ScanStatusResult, DiscoveryResult } from '../types';
+import { Subnet, IPAddress, DiscoveredHost, ScanStatusResult, DiscoveryResult, IPRequest } from '../types';
 import {
   getIPAddresses,
   getDiscoveredHosts,
+  getIPRequests,
   deleteIPAddress,
   pingSingleIP,
   scanSubnetStatus,
   discoverSubnet,
 } from '../api/client';
 import { DiscoveredHostsTable } from './DiscoveredHostsTable';
+import { IPRequestsTable } from './IPRequestsTable';
 import {
   ArrowLeft,
   Plus,
@@ -24,6 +26,8 @@ import {
   Sparkles,
   Settings,
   Pencil,
+  Send,
+  ClipboardList,
 } from 'lucide-react';
 import { EditSubnetModal } from './EditSubnetModal';
 import { EditIPModal } from './EditIPModal';
@@ -33,6 +37,16 @@ interface SubnetDetailProps {
   onBack: () => void;
   onOpenCreateIP: () => void;
   onSubnetUpdated: () => void;
+  isEditMode: boolean;
+  authEnabled: boolean;
+  onOpenCreateRequest: (preset?: {
+    requested_ip?: string;
+    hostname?: string;
+    mac_address?: string;
+    description?: string;
+  }) => void;
+  onRequestsUpdated: () => void;
+  refreshKey?: number;
 }
 
 export const SubnetDetail: React.FC<SubnetDetailProps> = ({
@@ -40,10 +54,16 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
   onBack,
   onOpenCreateIP,
   onSubnetUpdated,
+  isEditMode,
+  authEnabled,
+  onOpenCreateRequest,
+  onRequestsUpdated,
+  refreshKey,
 }) => {
-  const [activeTab, setActiveTab] = useState<'addresses' | 'discovered'>('addresses');
+  const [activeTab, setActiveTab] = useState<'addresses' | 'discovered' | 'requests'>('addresses');
   const [addresses, setAddresses] = useState<IPAddress[]>([]);
   const [discoveredHosts, setDiscoveredHosts] = useState<DiscoveredHost[]>([]);
+  const [subnetRequests, setSubnetRequests] = useState<IPRequest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isScanningStatus, setIsScanningStatus] = useState(false);
   const [isDiscovering, setIsDiscovering] = useState(false);
@@ -55,12 +75,14 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [addrs, discs] = await Promise.all([
+      const [addrs, discs, reqs] = await Promise.all([
         getIPAddresses(subnet.id),
         getDiscoveredHosts(subnet.id),
+        getIPRequests({ subnet_id: subnet.id, status: 'all' }),
       ]);
       setAddresses(addrs);
       setDiscoveredHosts(discs);
+      setSubnetRequests(reqs);
     } catch (err) {
       console.error('Failed to fetch subnet details', err);
     } finally {
@@ -70,7 +92,7 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
 
   useEffect(() => {
     fetchData();
-  }, [subnet.id]);
+  }, [subnet.id, refreshKey]);
 
   const handleDeleteIP = async (id: number) => {
     if (!confirm('このIPアドレスの登録を解除しますか？')) return;
@@ -207,42 +229,54 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
 
         {/* アクションボタン群 */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => setIsEditModalOpen(true)}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-300 shadow-sm transition-colors"
-            title="サブネット設定・DHCP範囲の編集"
-          >
-            <Settings className="w-4 h-4 text-slate-500" />
-            <span>設定変更</span>
-          </button>
+          {isEditMode ? (
+            <>
+              <button
+                onClick={() => setIsEditModalOpen(true)}
+                className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-300 shadow-sm transition-colors"
+                title="サブネット設定・DHCP範囲の編集"
+              >
+                <Settings className="w-4 h-4 text-slate-500" />
+                <span>設定変更</span>
+              </button>
 
-          <button
-            onClick={handleScanStatus}
-            disabled={isScanningStatus || isDiscovering}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-300 shadow-sm transition-colors disabled:opacity-50"
-            title="登録済みIPに一括Pingを送信して死活ステータスを更新"
-          >
-            <Activity className={`w-4 h-4 text-emerald-600 ${isScanningStatus ? 'animate-spin' : ''}`} />
-            <span>{isScanningStatus ? 'Ping確認中...' : '即時死活確認'}</span>
-          </button>
+              <button
+                onClick={handleScanStatus}
+                disabled={isScanningStatus || isDiscovering}
+                className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-300 shadow-sm transition-colors disabled:opacity-50"
+                title="登録済みIPに一括Pingを送信して死活ステータスを更新"
+              >
+                <Activity className={`w-4 h-4 text-emerald-600 ${isScanningStatus ? 'animate-spin' : ''}`} />
+                <span>{isScanningStatus ? 'Ping確認中...' : '即時死活確認'}</span>
+              </button>
 
-          <button
-            onClick={handleDiscover}
-            disabled={isScanningStatus || isDiscovering}
-            className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-300 shadow-sm transition-colors disabled:opacity-50"
-            title="全利用可能範囲をPing走査し、未登録ホストを探索"
-          >
-            <Radio className={`w-4 h-4 text-blue-600 ${isDiscovering ? 'animate-pulse' : ''}`} />
-            <span>{isDiscovering ? 'ホスト探索中...' : 'ホスト自動探索'}</span>
-          </button>
+              <button
+                onClick={handleDiscover}
+                disabled={isScanningStatus || isDiscovering}
+                className="inline-flex items-center space-x-1.5 px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg border border-slate-300 shadow-sm transition-colors disabled:opacity-50"
+                title="全利用可能範囲をPing走査し、未登録ホストを探索"
+              >
+                <Radio className={`w-4 h-4 text-blue-600 ${isDiscovering ? 'animate-pulse' : ''}`} />
+                <span>{isDiscovering ? 'ホスト探索中...' : 'ホスト自動探索'}</span>
+              </button>
 
-          <button
-            onClick={onOpenCreateIP}
-            className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg shadow-sm transition-colors"
-          >
-            <Plus className="w-4 h-4" />
-            <span>IPアドレス割り当て</span>
-          </button>
+              <button
+                onClick={onOpenCreateIP}
+                className="inline-flex items-center space-x-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg shadow-sm transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>IPアドレス割り当て</span>
+              </button>
+            </>
+          ) : (
+            <button
+              onClick={() => onOpenCreateRequest()}
+              className="inline-flex items-center space-x-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-lg shadow-sm transition-colors"
+            >
+              <Send className="w-4 h-4" />
+              <span>IP登録を依頼</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -315,10 +349,10 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
       </div>
 
       {/* タブナビゲーション */}
-      <div className="flex border-b border-slate-200 space-x-6 text-sm">
+      <div className="flex border-b border-slate-200 space-x-6 text-sm overflow-x-auto">
         <button
           onClick={() => setActiveTab('addresses')}
-          className={`pb-3 font-medium transition-colors border-b-2 flex items-center space-x-2 ${
+          className={`pb-3 font-medium transition-colors border-b-2 flex items-center space-x-2 whitespace-nowrap ${
             activeTab === 'addresses'
               ? 'border-blue-600 text-blue-600'
               : 'border-transparent text-slate-500 hover:text-slate-700'
@@ -329,7 +363,7 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
         </button>
         <button
           onClick={() => setActiveTab('discovered')}
-          className={`pb-3 font-medium transition-colors border-b-2 flex items-center space-x-2 ${
+          className={`pb-3 font-medium transition-colors border-b-2 flex items-center space-x-2 whitespace-nowrap ${
             activeTab === 'discovered'
               ? 'border-blue-600 text-blue-600'
               : 'border-transparent text-slate-500 hover:text-slate-700'
@@ -343,6 +377,27 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
             </span>
           )}
         </button>
+        {(authEnabled || subnetRequests.length > 0) && (() => {
+          const pendingCount = subnetRequests.filter((r) => r.request_status === 'pending').length;
+          return (
+            <button
+              onClick={() => setActiveTab('requests')}
+              className={`pb-3 font-medium transition-colors border-b-2 flex items-center space-x-2 whitespace-nowrap ${
+                activeTab === 'requests'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-slate-500 hover:text-slate-700'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4 text-amber-600" />
+              <span>登録依頼 ({subnetRequests.length})</span>
+              {pendingCount > 0 && (
+                <span className="bg-rose-500 text-white text-xs px-1.5 py-0.5 rounded-full font-bold">
+                  {pendingCount}
+                </span>
+              )}
+            </button>
+          );
+        })()}
       </div>
 
       {/* コンテンツエリア */}
@@ -357,7 +412,11 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
             <div className="text-center py-12">
               <Wifi className="w-12 h-12 text-slate-300 mx-auto mb-3" />
               <h4 className="text-base font-semibold text-slate-700">登録されているIPアドレスはありません</h4>
-              <p className="text-xs text-slate-400 mt-1">「IPアドレス割り当て」からIPを追加してください。</p>
+              <p className="text-xs text-slate-400 mt-1">
+                {isEditMode
+                  ? '「IPアドレス割り当て」からIPを追加してください。'
+                  : '「IP登録を依頼」ボタンから管理者に割り当てを依頼できます。'}
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -371,7 +430,7 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
                     <th className="px-6 py-3 font-semibold">MACアドレス</th>
                     <th className="px-6 py-3 font-semibold">担当 / 用途</th>
                     <th className="px-6 py-3 font-semibold">最終確認</th>
-                    <th className="px-6 py-3 font-semibold text-right">操作</th>
+                    {isEditMode && <th className="px-6 py-3 font-semibold text-right">操作</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
@@ -402,32 +461,34 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
                       <td className="px-6 py-3.5 whitespace-nowrap text-xs text-slate-500">
                         {addr.last_seen ? new Date(addr.last_seen).toLocaleString('ja-JP') : '-'}
                       </td>
-                      <td className="px-6 py-3.5 whitespace-nowrap text-right">
-                        <div className="flex items-center justify-end space-x-1">
-                          <button
-                            onClick={() => setEditIPTarget(addr)}
-                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                            title="編集"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handlePingSingle(addr.id)}
-                            disabled={pingingId === addr.id}
-                            className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
-                            title="即時Ping実行"
-                          >
-                            <Activity className={`w-4 h-4 ${pingingId === addr.id ? 'animate-spin text-emerald-600' : ''}`} />
-                          </button>
-                          <button
-                            onClick={() => handleDeleteIP(addr.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                            title="登録解除"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </td>
+                      {isEditMode && (
+                        <td className="px-6 py-3.5 whitespace-nowrap text-right">
+                          <div className="flex items-center justify-end space-x-1">
+                            <button
+                              onClick={() => setEditIPTarget(addr)}
+                              className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                              title="編集"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => handlePingSingle(addr.id)}
+                              disabled={pingingId === addr.id}
+                              className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
+                              title="即時Ping実行"
+                            >
+                              <Activity className={`w-4 h-4 ${pingingId === addr.id ? 'animate-spin text-emerald-600' : ''}`} />
+                            </button>
+                            <button
+                              onClick={() => handleDeleteIP(addr.id)}
+                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                              title="登録解除"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -435,8 +496,35 @@ export const SubnetDetail: React.FC<SubnetDetailProps> = ({
             </div>
           )}
         </div>
+      ) : activeTab === 'discovered' ? (
+        <DiscoveredHostsTable
+          subnetId={subnet.id}
+          hosts={discoveredHosts}
+          onRefresh={() => {
+            fetchData();
+            onSubnetUpdated();
+          }}
+          isEditMode={isEditMode}
+          onRequestHost={(host) =>
+            onOpenCreateRequest({
+              requested_ip: host.ip_address,
+              hostname: host.hostname,
+              mac_address: host.mac_address,
+              description: '自動探索で検出されたホストの登録依頼',
+            })
+          }
+        />
       ) : (
-        <DiscoveredHostsTable subnetId={subnet.id} hosts={discoveredHosts} onRefresh={fetchData} />
+        <IPRequestsTable
+          requests={subnetRequests}
+          isEditMode={isEditMode}
+          onRefresh={() => {
+            fetchData();
+            onSubnetUpdated();
+            onRequestsUpdated();
+          }}
+          onOpenCreateRequest={!isEditMode ? () => onOpenCreateRequest() : undefined}
+        />
       )}
       {/* サブネット設定編集モーダル */}
       <EditSubnetModal

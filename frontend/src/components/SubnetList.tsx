@@ -7,12 +7,14 @@ interface SubnetListProps {
   subnets: Subnet[];
   onSelectSubnet: (subnet: Subnet) => void;
   onRefresh: () => void;
+  isEditMode: boolean;
 }
 
 export const SubnetList: React.FC<SubnetListProps> = ({
   subnets,
   onSelectSubnet,
   onRefresh,
+  isEditMode,
 }) => {
   const handleDelete = async (e: React.MouseEvent, id: number, name: string) => {
     e.stopPropagation();
@@ -33,7 +35,9 @@ export const SubnetList: React.FC<SubnetListProps> = ({
         <Network className="w-16 h-16 text-slate-300 mx-auto mb-4" />
         <h3 className="text-lg font-semibold text-slate-800">サブネットがまだ登録されていません</h3>
         <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
-          右上の「サブネット作成」ボタンをクリックして、管理対象のIPv4サブネット（例: 192.168.1.0/24）を追加してください。
+          {isEditMode
+            ? '右上の「サブネット作成」ボタンをクリックして、管理対象のIPv4サブネット（例: 192.168.1.0/24）を追加してください。'
+            : '管理者が編集モードでサブネットを追加すると、ここに表示されます。'}
         </p>
       </div>
     );
@@ -65,13 +69,15 @@ export const SubnetList: React.FC<SubnetListProps> = ({
                     </span>
                   )}
                 </div>
-                <button
-                  onClick={(e) => handleDelete(e, subnet.id, subnet.name)}
-                  className="text-slate-300 hover:text-red-500 p-1 rounded hover:bg-red-50 transition-colors"
-                  title="削除"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {isEditMode && (
+                  <button
+                    onClick={(e) => handleDelete(e, subnet.id, subnet.name)}
+                    className="text-slate-300 hover:text-red-500 p-1 rounded hover:bg-red-50 transition-colors"
+                    title="削除"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {/* サブネット名 & 説明 */}
@@ -134,4 +140,3 @@ export const SubnetList: React.FC<SubnetListProps> = ({
     </div>
   );
 };
-

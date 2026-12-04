@@ -70,3 +70,29 @@ export interface SinglePingResult {
   last_seen?: string;
 }
 
+export interface AuthStatus {
+  auth_initialized: boolean;
+  auth_enabled: boolean;
+  is_edit_mode: boolean;
+}
+
+export type RequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface IPRequest {
+  id: number;
+  subnet_id: number;
+  subnet_name?: string;
+  subnet_cidr?: string;
+  requested_ip: string;
+  status: IPStatus;
+  hostname: string;
+  mac_address: string;
+  requester_name: string;
+  owner: string;
+  description: string;
+  request_status: RequestStatus;
+  reject_reason: string;
+  created_at: string;
+  updated_at: string;
+}
+

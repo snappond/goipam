@@ -24,6 +24,7 @@ type Subnet struct {
 	// リレーション
 	IPAddresses     []IPAddress      `gorm:"foreignKey:SubnetID;constraint:OnDelete:CASCADE" json:"ip_addresses,omitempty"`
 	DiscoveredHosts []DiscoveredHost `gorm:"foreignKey:SubnetID;constraint:OnDelete:CASCADE" json:"discovered_hosts,omitempty"`
+	IPRequests      []IPRequest      `gorm:"foreignKey:SubnetID;constraint:OnDelete:CASCADE" json:"-"`
 
 	// 計算フィールド（一覧取得時等に付与）
 	UsedHosts       int     `gorm:"-" json:"used_hosts"`
