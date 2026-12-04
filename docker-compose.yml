@@ -47,7 +47,7 @@ services:
     container_name: goipam-frontend
     restart: unless-stopped
     ports:
-      - "${PORT:-8080}:80"
+      - "${PORT:-8787}:80"
     depends_on:
       - backend
     networks:

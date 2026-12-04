@@ -7,7 +7,7 @@ GoIPAMは、3つの主要コンテナ（PostgreSQL, Go Backend API + Scanner Wor
 ```
                     [ ユーザーのブラウザ ]
                               │
-                    HTTP:8080 │ (Frontend コンテナ Port 80 へマップ)
+                    HTTP:8787 │ (Frontend コンテナ Port 80 へマップ)
                               ▼
         ┌───────────────────────────────────────────┐
         │       Frontend Container (Nginx)          │
@@ -86,7 +86,7 @@ GoIPAMは、3つの主要コンテナ（PostgreSQL, Go Backend API + Scanner Wor
 ### 3.1 Docker Network
 - コンテナ間通信は専用のブリッジネットワーク (`goipam-network`) を介して実施。
 - ポート公開構成:
-  - Frontend: ホスト `${PORT:-8080}` → コンテナ `80` (`http://localhost:8080`)
+  - Frontend: ホスト `${PORT:-8787}` → コンテナ `80` (`http://localhost:8787`)
   - Backend: 内部ネットワーク `8080` のみ（Frontend の Nginx `/api/` プロキシ経由でアクセス）
   - PostgreSQL: 内部ネットワーク `5432` のみ
 

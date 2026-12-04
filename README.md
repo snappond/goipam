@@ -44,24 +44,94 @@ Docker Composeでワンコマンド起動できます。
 
 ## 🚀 クイックスタート
 
-### 1. 起動
-リポジトリ直下で以下のコマンドを実行します：
+### 1. 起動前の設定（任意）
+
+Docker と Docker Compose v2 が利用できる環境で、リポジトリを取得してディレクトリに移動します。
+
+```bash
+git clone https://github.com/snappond/goipam.git
+cd goipam
+```
+
+初期値のまま試す場合は、次の手順へ進んでください。公開ポートやデータベース接続情報を変更する場合は、`.env.example` を `.env` にコピーして編集します。`.env` はGit管理対象外です。
+
+```bash
+cp .env.example .env
+```
+
+設定項目の詳細は「[Docker Composeの構成とオプション](#docker-composeの構成とオプション)」を参照してください。
+
+### 2. 起動
+
+リポジトリ直下で実行します。初回はイメージのビルドとダウンロードが行われます。
 
 ```bash
 docker compose up -d --build
 ```
 
-### 2. アクセス
-ブラウザで以下にアクセスします：
+起動状態は次のコマンドで確認できます。
 
-- **Web UI**: [http://localhost:8080](http://localhost:8080)
-- **API ヘルスチェック**: [http://localhost:8080/api/health](http://localhost:8080/api/health)
+```bash
+docker compose ps
+docker compose logs -f
+```
 
-### 3. 停止
+### 3. 初回セットアップとアクセス
+
+ブラウザで [http://localhost:8787](http://localhost:8787) を開くと、GoIPAMの初期セットアップ画面が表示されます。編集用パスワードを設定するか、認証なしで使うかを選んでください。
+
+- **編集用パスワードを設定**: 4文字以上のパスワードを設定します。通常は読み取り専用になり、編集やスキャンの際にパスワードで編集モードに切り替えます。複数人で利用する場合に推奨します。
+- **スキップ**: 認証なしで常に編集できます。信頼できる閉じたネットワークでの個人利用向けです。
+
+初期設定はデータベースに保存され、コンテナを再起動しても維持されます。APIの稼働確認には次のURLを利用できます。
+
+- **Web UI**: [http://localhost:8787](http://localhost:8787)
+- **API ヘルスチェック**: [http://localhost:8787/api/health](http://localhost:8787/api/health)
+
+### 4. 停止・再起動・データ削除
+
+コンテナを停止して削除します。データベースの内容は名前付きボリュームに残ります。
+
 ```bash
 docker compose down
 ```
-※ データを初期化したい場合は `docker compose down -v` を実行してください。
+
+再起動する場合:
+
+```bash
+docker compose up -d
+```
+
+データを含めて完全に初期化する場合は、次のコマンドを実行します。**IP台帳や設定も削除され、元に戻せません。**
+
+```bash
+docker compose down -v
+```
+
+## 🐳 Docker Composeの構成とオプション
+
+Composeは `db`、`backend`、`frontend` の3サービスを起動します。ホスト側の公開ポートやデータベース情報は、リポジトリ直下の `.env` で変更できます（未設定時は記載の初期値を使用）。
+
+| 変数 | 初期値 | 用途 |
+| --- | --- | --- |
+| `PORT` | `8787` | Web UI/APIを公開するホスト側ポート。コンテナ内のNginxはポート80で待ち受けます。 |
+| `DB_USER` | `postgres` | PostgreSQLのユーザー名 |
+| `DB_PASSWORD` | `postgres` | PostgreSQLのパスワード。共有・本番環境では必ず変更してください。 |
+| `DB_NAME` | `goipam` | PostgreSQLのデータベース名 |
+
+たとえばホストのポートを8880に変えるには、`.env` に `PORT=8880` を設定します。アクセス先は `http://localhost:8880` になります。ポートが他のアプリケーションと競合する場合も、同様に空いているポートを指定してください。
+
+`DB_USER`、`DB_PASSWORD`、`DB_NAME` はPostgreSQLデータディレクトリの初期化時に使われます。既に `postgres_data` ボリュームが作成されている場合、`.env` を変更しても既存DBのユーザー・パスワード・データベース名は変更されません。
+
+Composeの主な設定:
+
+- **`db`**: PostgreSQL 16 Alpine。データは `postgres_data` ボリュームに保存され、DBのヘルスチェックが成功してからバックエンドが起動します。DBポート5432はホストに公開されません。
+- **`backend`**: Go APIとバックグラウンドスキャナー。内部ネットワークのポート8080で待ち受けます。ホストには直接公開せず、フロントエンドのNginx経由でAPIへ接続します。ICMPスキャンのため `NET_RAW` capability と `ping_group_range` を設定しています。
+- **`frontend`**: NginxでWeb UIを配信し、`/api/` をバックエンドへ中継します。ホスト側の `${PORT}` をコンテナのポート80に割り当てます。
+- **再起動ポリシー**: 3サービスとも `unless-stopped` のため、明示的に停止しない限りDocker起動時などに再起動します。
+- **ネットワーク**: コンテナ間通信には専用の `goipam-network` を使用します。
+
+> 初期値のDBパスワードはローカルで試すためのものです。信頼できないネットワークに公開しないでください。共有環境では `.env` のDBパスワードを変更し、初回画面で編集用パスワードを設定したうえで、VPNやファイアウォールなどでアクセスを制限してください。
 
 ---
 
